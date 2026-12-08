@@ -18,6 +18,13 @@
 
 #pragma once
 
+// Node::create_service() includes rclcpp/create_service.hpp from node_impl.hpp.
+// Provide the service-mock version below instead: fake services have no RCL
+// service handle and must not be added to NodeServices or an executor wait set.
+#ifndef RCLCPP__CREATE_SERVICE_HPP_
+#define RCLCPP__CREATE_SERVICE_HPP_
+#endif
+
 #include <gmock/gmock.h>
 #include <rtest/static_registry.hpp>
 #include <rtest/service_base.hpp>
@@ -38,6 +45,7 @@
 
 #include "rclcpp/any_service_callback.hpp"
 #include "rclcpp/macros.hpp"
+#include "rclcpp/qos.hpp"
 #include "rclcpp/type_support_decl.hpp"
 #include "rclcpp/visibility_control.hpp"
 #include "rclcpp/exceptions.hpp"
@@ -177,6 +185,57 @@ private:
 
 }  // namespace rclcpp
 
+namespace rclcpp
+{
+
+class CallbackGroup;
+namespace node_interfaces
+{
+class NodeBaseInterface;
+class NodeServicesInterface;
+}  // namespace node_interfaces
+
+template<typename ServiceT, typename CallbackT, typename NodeBaseT, typename NodeServicesT>
+typename Service<ServiceT>::SharedPtr
+create_service(
+  std::shared_ptr<NodeBaseT> node_base,
+  std::shared_ptr<NodeServicesT> node_services,
+  const std::string & service_name,
+  CallbackT && callback,
+  const rmw_qos_profile_t & qos_profile,
+  std::shared_ptr<CallbackGroup> group)
+{
+  (void)node_services;
+  (void)group;
+
+  AnyServiceCallback<ServiceT> any_service_callback;
+  any_service_callback.set(std::forward<CallbackT>(callback));
+
+  rcl_service_options_t service_options = rcl_service_get_default_options();
+  service_options.qos = qos_profile;
+
+  return Service<ServiceT>::make_shared(
+    node_base->get_shared_rcl_node_handle(), service_name,
+    std::move(any_service_callback), service_options);
+}
+
+template<typename ServiceT, typename CallbackT, typename NodeBaseT, typename NodeServicesT>
+typename Service<ServiceT>::SharedPtr
+create_service(
+  std::shared_ptr<NodeBaseT> node_base,
+  std::shared_ptr<NodeServicesT> node_services,
+  const std::string & service_name,
+  CallbackT && callback,
+  const QoS & qos,
+  std::shared_ptr<CallbackGroup> group)
+{
+  return create_service<ServiceT, CallbackT>(
+    std::move(node_base), std::move(node_services), service_name,
+    std::forward<CallbackT>(callback), qos.get_rmw_qos_profile(), std::move(group));
+}
+
+}  // namespace rclcpp
+
 namespace rtest
 {
 
@@ -217,3 +276,4 @@ std::shared_ptr<ServiceMock<ServiceT>> findService(
     std::end(rhs.writer_guid));
   return (lhs.sequence_number == rhs.sequence_number) && arrays_equal;
 }
+
